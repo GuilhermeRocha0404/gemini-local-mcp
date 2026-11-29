@@ -1,5 +1,8 @@
 # Gemini Local MCP
 
+[![CI](https://github.com/GuilhermeRocha0404/gemini-local-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/GuilhermeRocha0404/gemini-local-mcp/actions/workflows/ci.yml)
+[![Licença: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 > 🇺🇸 [English](README.md) | 🇧🇷 **Português (Brasil)**
 
 Conecte pastas escolhidas do seu computador ao **Gemini App** (`gemini.google.com` -> **Configurações** -> **Apps Conectados** -> **MCP Personalizado**) com segurança em camadas e uso sob demanda.

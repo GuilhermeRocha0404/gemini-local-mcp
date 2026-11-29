@@ -1,5 +1,8 @@
 # Gemini Local MCP
 
+[![CI](https://github.com/GuilhermeRocha0404/gemini-local-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/GuilhermeRocha0404/gemini-local-mcp/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 > 🇺🇸 **English** | 🇧🇷 [Português (Brasil)](README.pt-BR.md)
 
 Connect selected local folders on your PC to **Gemini App** (`gemini.google.com` -> **Settings** -> **Connected Apps** -> **Custom MCP**) safely, on demand, and with defense-in-depth isolation.

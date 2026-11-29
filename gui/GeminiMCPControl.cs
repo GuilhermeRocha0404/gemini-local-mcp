@@ -140,7 +140,7 @@ namespace GeminiMCPControl
             };
 
             _btnStart = CreateStyledButton(
-                "▶  Start",
+                "\u25B6  Start",
                 new Point(22, 120),
                 new Size(166, 42),
                 Color.FromArgb(16, 185, 129),
@@ -149,7 +149,7 @@ namespace GeminiMCPControl
             _btnStart.Click += async (s, e) => await RunScriptAsync("start.ps1", true);
 
             _btnStop = CreateStyledButton(
-                "■  Stop",
+                "\u25A0  Stop",
                 new Point(202, 120),
                 new Size(166, 42),
                 Color.FromArgb(239, 68, 68),

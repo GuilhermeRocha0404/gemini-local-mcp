@@ -6,6 +6,10 @@ Connect selected local folders on your PC to **Gemini App** (`gemini.google.com`
 
 Built for **Windows 11** (with a ~22 KB native taskbar control panel and automatic Docker/Tailscale/WSL RAM cleanup) and compatible with **Linux / macOS / WSL**.
 
+<p align="center">
+  <img src="docs/control-panel.png" alt="Gemini Local MCP Windows taskbar control panel" width="390" />
+</p>
+
 ---
 
 ## Architecture
@@ -253,6 +257,8 @@ gemini-local-mcp/
 ├── gui/
 │   ├── GeminiMCPControl.cs   # Native Windows taskbar control app source (~22 KB compiled)
 │   └── build-exe.ps1         # Zero-dependency local compiler & icon generator
+├── docs/
+│   └── control-panel.png     # Control panel preview screenshot
 ├── README.md                 # English documentation
 ├── README.pt-BR.md           # Brazilian Portuguese documentation
 └── LICENSE                   # MIT License

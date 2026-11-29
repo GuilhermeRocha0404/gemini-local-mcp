@@ -6,6 +6,10 @@ Conecte pastas escolhidas do seu computador ao **Gemini App** (`gemini.google.co
 
 Feito sob medida para **Windows 11** (com um painel nativo leve de ~22 KB para a barra de tarefas e limpeza completa de RAM do Docker/Tailscale/WSL ao desligar) e compatível também com **Linux / macOS / WSL**.
 
+<p align="center">
+  <img src="docs/control-panel.png" alt="Painel de controle na barra de tarefas do Windows do Gemini Local MCP" width="390" />
+</p>
+
 ---
 
 ## Como funciona (Arquitetura)
@@ -253,6 +257,8 @@ gemini-local-mcp/
 ├── gui/
 │   ├── GeminiMCPControl.cs   # Código-fonte do painel nativo da barra de tarefas (~22 KB)
 │   └── build-exe.ps1         # Compilador local sem dependências e gerador do ícone
+├── docs/
+│   └── control-panel.png     # Captura de tela do painel de controle
 ├── README.md                 # Documentação em inglês
 ├── README.pt-BR.md           # Documentação em português (Brasil)
 └── LICENSE                   # Licença MIT

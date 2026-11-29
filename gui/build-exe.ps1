@@ -88,6 +88,7 @@ try {
     # Compile native WinForms executable (/target:winexe -> no console window)
     & $csc `
         /nologo `
+        /codepage:65001 `
         /target:winexe `
         /optimize+ `
         /win32icon:"$icoPath" `

@@ -1,0 +1,75 @@
+services:
+  mcp-server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: gemini-local-mcp
+    # On-demand only: never auto-starts when your computer boots
+    restart: "no"
+    # STRICT localhost bind — never exposed to your LAN (0.0.0.0)
+    ports:
+      - "127.0.0.1:${MCP_PORT:-8080}:8080"
+    environment:
+      # Fixed HTTPS URL from Tailscale Funnel (used in OAuth 2.1 metadata)
+      EXTERNAL_URL: ${EXTERNAL_URL:?Set EXTERNAL_URL in .env}
+      # Listens on HTTP internally; Tailscale Funnel terminates HTTPS/TLS in front
+      LISTEN: ":8080"
+      NO_AUTO_TLS: "true"
+      # Persists OAuth 2.1 Dynamic Client Registration records across restarts
+      DATA_PATH: "/data"
+      # Trust forwarded headers from the host/Docker bridge behind Tailscale Funnel
+      TRUSTED_PROXIES: "127.0.0.1,172.16.0.0/12,192.168.0.0/16"
+      # Strong OAuth 2.1 login password (stored exclusively in .env)
+      PASSWORD: ${PASSWORD:?Set PASSWORD in .env}
+      # Optional: comma-separated extra folder names to block in the audit wrapper
+      EXTRA_BLOCKED_DIRS: ${EXTRA_BLOCKED_DIRS:-}
+    command:
+      - "--"
+      - "node"
+      - "/app/audit-wrapper.mjs"
+      - "/workspace"
+      # If you add extra read-only mounts below, list their container paths here too:
+      # - "/readonly/projects"
+    volumes:
+      # ========================================================================
+      # PRIMARY WORKSPACE PERMISSION (Read-Only vs. Read-Write)
+      #
+      # SAFE DEFAULT: READ-ONLY (:ro)
+      #   Gemini can list and read files inside PROJECT_DIR (/workspace),
+      #   while the container kernel blocks any write, edit, or delete.
+      #
+      # TO ENABLE READ & WRITE (:rw):
+      #   1. Comment out the ":ro" line below and uncomment the ":rw" line.
+      #   2. Restart the server (.\stop.ps1 then .\start.ps1).
+      # ========================================================================
+      - "${PROJECT_DIR:?Set PROJECT_DIR in .env}:/workspace:ro"
+      # - "${PROJECT_DIR:?Set PROJECT_DIR in .env}:/workspace:rw"
+
+      # ========================================================================
+      # OPTIONAL: EXTRA READ-ONLY FOLDERS (:ro)
+      #   Uncomment below (and add "/readonly/projects" under `command:` above)
+      #   to let Gemini consult additional folders without write permissions.
+      # ========================================================================
+      # - "${EXTRA_READONLY_DIR}:/readonly/projects:ro"
+
+      - mcp_auth_data:/data
+    # ==========================================================================
+    # OPTIONAL: DOUBLE-SHIELD SENSITIVE SUBFOLDERS WITH TMPFS
+    #   If a read-only parent folder contains a sensitive subfolder (such as this
+    #   MCP setup folder itself), mask it with an empty read-only RAM mount:
+    # ==========================================================================
+    # tmpfs:
+    #   - "/readonly/projects/gemini-local-mcp:ro,size=1m"
+    # Container hardening (principle of least privilege)
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  mcp_auth_data:

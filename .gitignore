@@ -1,0 +1,16 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+
+# Compiled Windows taskbar GUI binaries and generated icons (build locally via gui/build-exe.ps1)
+*.exe
+gui/*.ico
+
+# Local overrides and logs
+docker-compose.override.yml
+*.log
+
+# OS metadata
+.DS_Store
+Thumbs.db

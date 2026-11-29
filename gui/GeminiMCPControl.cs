@@ -400,14 +400,17 @@ namespace GeminiMCPControl
         {
             try
             {
-                string cmd = "Set-Location '" + _baseDir.Replace("'", "''") + "'; " +
-                             "$env:PATH = \"$env:ProgramFiles\\Docker\\Docker\\resources\\bin;$env:PATH\"; " +
-                             "Write-Host '=== GEMINI LOCAL MCP LIVE AUDIT LOGS (Ctrl+C to close) ===' -ForegroundColor Cyan; " +
-                             "docker compose logs -f";
+                string psScript =
+                    "Set-Location -LiteralPath '" + _baseDir.Replace("'", "''") + "'\n" +
+                    "$env:PATH = \"$env:ProgramFiles\\Docker\\Docker\\resources\\bin;$env:PATH\"\n" +
+                    "Write-Host '=== GEMINI LOCAL MCP LIVE AUDIT LOGS (Ctrl+C to close) ===' -ForegroundColor Cyan\n" +
+                    "docker compose logs -f\n";
+                string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(psScript));
+
                 Process.Start(new ProcessStartInfo
                 {
                     FileName = "powershell.exe",
-                    Arguments = "-NoExit -NoProfile -Command \"" + cmd.Replace("\"", "\\\"") + "\"",
+                    Arguments = "-NoExit -NoProfile -EncodedCommand " + encoded,
                     WorkingDirectory = _baseDir,
                     UseShellExecute = true
                 });
@@ -441,7 +444,7 @@ namespace GeminiMCPControl
         {
             string val = ReadEnvKey(baseDir, "MCP_PORT");
             int parsed;
-            return int.TryParse(val, out parsed) ? parsed : 8080;
+            return (int.TryParse(val, out parsed) && parsed >= 1024 && parsed <= 65535) ? parsed : 8080;
         }
 
         private static string ReadExternalUrlFromEnv(string baseDir)

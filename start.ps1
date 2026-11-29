@@ -57,13 +57,43 @@ if (-not (Test-Path -LiteralPath $projectDir -PathType Container)) {
 
 $resolvedProject = (Resolve-Path -LiteralPath $projectDir).Path.TrimEnd("\")
 $resolvedHome    = (Resolve-Path -LiteralPath $env:USERPROFILE).Path.TrimEnd("\")
+$resolvedRepo    = (Resolve-Path -LiteralPath $PSScriptRoot).Path.TrimEnd("\")
+
 if ($resolvedProject -match "^[A-Za-z]:$" -or $resolvedProject.Equals($resolvedHome, [System.StringComparison]::OrdinalIgnoreCase)) {
     Write-Fail "For security, PROJECT_DIR cannot be a drive root or your entire user profile folder ($resolvedProject)."
+}
+
+if ($resolvedProject.Equals($resolvedRepo, [System.StringComparison]::OrdinalIgnoreCase) -or
+    $resolvedRepo.StartsWith("$resolvedProject\", [System.StringComparison]::OrdinalIgnoreCase)) {
+    Write-Fail "For security, PROJECT_DIR cannot be this MCP repository folder or a parent folder containing it ($resolvedProject)."
+}
+
+$blockedSystemRoots = @($env:WINDIR, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:APPDATA, $env:LOCALAPPDATA) | Where-Object { $_ }
+foreach ($sysRoot in $blockedSystemRoots) {
+    $normSys = $sysRoot.TrimEnd("\")
+    if ($resolvedProject.Equals($normSys, [System.StringComparison]::OrdinalIgnoreCase) -or
+        $resolvedProject.StartsWith("$normSys\", [System.StringComparison]::OrdinalIgnoreCase)) {
+        Write-Fail "For security, PROJECT_DIR cannot point to a protected Windows system/app-data directory ($resolvedProject)."
+    }
+}
+
+$pathSegments = $resolvedProject.Split("\") | ForEach-Object { $_.ToLowerInvariant() }
+foreach ($seg in @(".ssh", ".aws", ".gnupg", ".kube", ".docker")) {
+    if ($pathSegments -contains $seg) {
+        Write-Fail "For security, PROJECT_DIR cannot point to a credential directory ($resolvedProject)."
+    }
 }
 
 $placeholderPasswords = @("CHANGE_ME_TO_A_STRONG_PASSWORD", "TROQUE_POR_UMA_SENHA_FORTE_AQUI")
 if (-not $password -or ($placeholderPasswords -contains $password) -or $password.Length -lt 16) {
     Write-Fail "Set a strong password (at least 16 characters) in PASSWORD inside .env."
+}
+if ($password -match '\$') {
+    Write-Fail "PASSWORD in .env must not contain the '$' character (Docker Compose interpolates '$' and would silently truncate your password)."
+}
+
+if ($externalUrl -and $externalUrl -notlike "*YOUR-PC.YOUR-TAILNET*" -and $externalUrl -notlike "*SEU-PC.SUA-TAILNET*" -and $externalUrl -notmatch "^https://") {
+    Write-Fail "EXTERNAL_URL must start with https:// (got: $externalUrl)."
 }
 
 if ($mcpPort -notmatch "^\d+$" -or [int]$mcpPort -lt 1024 -or [int]$mcpPort -gt 65535) {

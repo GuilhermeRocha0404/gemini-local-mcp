@@ -1,7 +1,7 @@
-FROM ghcr.io/sigbit/mcp-auth-proxy:latest
+FROM ghcr.io/sigbit/mcp-auth-proxy:v2.11.0
 
-# Pre-install the official filesystem MCP server at build time (no runtime downloads)
-RUN npm install -g @modelcontextprotocol/server-filesystem \
+# Pre-install a pinned version of the official filesystem MCP server (no runtime downloads)
+RUN npm install -g @modelcontextprotocol/server-filesystem@2.4.1 \
     && npm cache clean --force
 
 # Create a non-root user and prepare OAuth state and workspace mount directories

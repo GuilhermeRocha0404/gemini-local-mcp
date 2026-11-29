@@ -3,19 +3,22 @@
  * Audit and security policy wrapper for the stdio filesystem MCP server.
  *
  * - Supports multiple allowed root directories passed as CLI arguments (e.g. /workspace /readonly/projects).
- * - Blocks access (read, write, edit, copy, move) to sensitive files
- *   (.env, .env.*, private keys, certificates, credentials/token files, *.tfvars, etc.)
- *   and sensitive directories (.ssh, .gnupg, .aws, .kube, gemini-local-mcp, plus EXTRA_BLOCKED_DIRS).
+ * - Blocks access (read, write, edit, copy, move, search) to sensitive files
+ *   (.env, .env.*, .envrc, private keys, certificates, credentials/token files, *.tfvars, etc.)
+ *   and sensitive directories (.ssh, .gnupg, .aws, .kube, .docker, gemini-local-mcp, plus EXTRA_BLOCKED_DIRS).
  * - Allows safe template files (.env.example, .env.sample, .env.template, .env.dist).
- * - Resolves symlinks (realpathSync) when targets exist to prevent symlink bypasses.
- * - Logs every request, response status, and policy block to stderr with [MCP-AUDIT] prefix
- *   (never sees OAuth 2.1 tokens, which are handled upstream by mcp-auth-proxy).
+ * - Resolves symlinks (realpathSync) for both existing targets AND nearest existing parent directories
+ *   to prevent creating new files inside symlinked sensitive folders.
+ * - Redacts file contents/edits from [MCP-AUDIT] logs and caps response audit parsing at 256 KB.
+ * - Never sees OAuth 2.1 tokens (handled upstream by mcp-auth-proxy).
  */
 
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
+
+const MAX_RESPONSE_AUDIT_BYTES = 256 * 1024;
 
 const targetDirs = process.argv.slice(2);
 if (targetDirs.length === 0) {
@@ -34,6 +37,7 @@ const BLOCKED_DIR_SEGMENTS = new Set([
   ".gnupg",
   ".aws",
   ".kube",
+  ".docker",
   "gemini-local-mcp",
 ]);
 
@@ -46,6 +50,7 @@ if (process.env.EXTRA_BLOCKED_DIRS) {
 
 const BLOCKED_EXACT_NAMES = new Set([
   ".env",
+  ".envrc",
   ".npmrc",
   ".pypirc",
   ".netrc",
@@ -56,6 +61,7 @@ const BLOCKED_EXACT_NAMES = new Set([
   "secrets.json",
   "secrets.yaml",
   "secrets.yml",
+  "kubeconfig",
   "id_rsa",
   "id_ed25519",
   "id_ecdsa",
@@ -65,25 +71,45 @@ const BLOCKED_EXACT_NAMES = new Set([
 const BLOCKED_EXTENSIONS = [
   ".pem",
   ".key",
+  ".p8",
+  ".ppk",
   ".p12",
   ".pfx",
   ".jks",
   ".kdbx",
+  ".ovpn",
   ".tfvars",
+  ".kubeconfig",
 ];
 
 const PATH_ARG_KEYS = new Set([
   "path",
   "paths",
   "source",
+  "src",
   "destination",
+  "dest",
   "from",
   "to",
   "target",
   "file",
   "files",
   "filepath",
+  "dir",
+  "directory",
+  "root",
+  "oldpath",
+  "newpath",
+  "pattern",
   "uri",
+]);
+
+const REDACTED_LOG_KEYS = new Set([
+  "content",
+  "edits",
+  "oldtext",
+  "newtext",
+  "data",
 ]);
 
 function logAudit(message) {
@@ -97,22 +123,81 @@ function safeSnippet(value, maxLen = 240) {
   return str.length > maxLen ? `${str.slice(0, maxLen)}...` : str;
 }
 
+function sanitizeArgsForLog(value) {
+  if (value === null || value === undefined) return value;
+  if (typeof value !== "object") return value;
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeArgsForLog(item));
+  }
+
+  const out = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (REDACTED_LOG_KEYS.has(k.toLowerCase())) {
+      if (typeof v === "string") {
+        out[k] = `[REDACTED:${v.length} chars]`;
+      } else if (Array.isArray(v)) {
+        out[k] = `[REDACTED:${v.length} items]`;
+      } else {
+        out[k] = "[REDACTED]";
+      }
+    } else if (v && typeof v === "object") {
+      out[k] = sanitizeArgsForLog(v);
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+/**
+ * Resolves symlinks even when the final file/directory does not yet exist by walking
+ * up to the nearest existing ancestor, resolving its realpath, and re-appending the tail.
+ */
+function resolveRealPathWithAncestors(resolvedPosixPath) {
+  try {
+    if (fs.existsSync(resolvedPosixPath)) {
+      return fs.realpathSync(resolvedPosixPath).replace(/\\/g, "/");
+    }
+
+    const tailParts = [];
+    let current = resolvedPosixPath;
+    while (current && current !== "/" && current !== ".") {
+      const parent = path.posix.dirname(current);
+      if (parent === current) break;
+      tailParts.unshift(path.posix.basename(current));
+      current = parent;
+      if (fs.existsSync(current)) {
+        const realParent = fs.realpathSync(current).replace(/\\/g, "/");
+        return path.posix.join(realParent, ...tailParts);
+      }
+    }
+  } catch {
+    // Fall back to lexical checks if filesystem resolution fails
+  }
+  return null;
+}
+
 function checkSinglePathPolicy(rawPath) {
   if (typeof rawPath !== "string" || !rawPath.trim()) return null;
+
+  if (rawPath.includes("\0")) {
+    return "invalid_null_byte";
+  }
 
   const normalized = rawPath.trim().replace(/^file:\/\//i, "").replace(/\\/g, "/");
   const candidates = new Set([normalized]);
 
-  // Resolve absolute paths and real symlink targets against each allowed root
+  // Resolve absolute paths and real symlink targets (including non-existent files under symlinked dirs)
   for (const baseDir of targetDirs) {
     try {
       const resolved = path.posix.resolve(baseDir, normalized);
       candidates.add(resolved);
-      if (fs.existsSync(resolved)) {
-        candidates.add(fs.realpathSync(resolved).replace(/\\/g, "/"));
+      const realResolved = resolveRealPathWithAncestors(resolved);
+      if (realResolved) {
+        candidates.add(realResolved);
       }
     } catch {
-      // Fall back to lexical checks if the path does not yet exist
+      // Fall back to lexical checks if resolution fails
     }
   }
 
@@ -292,8 +377,8 @@ child.on("exit", (code, signal) => {
 
         if (parsed.method === "tools/call") {
           const toolName = parsed.params?.name ?? "unknown";
-          const args = safeSnippet(parsed.params?.arguments ?? {});
-          logAudit(`REQ id=${parsed.id ?? "-"} method=tools/call tool=${toolName} args=${args}`);
+          const safeArgs = safeSnippet(sanitizeArgsForLog(parsed.params?.arguments ?? {}));
+          logAudit(`REQ id=${parsed.id ?? "-"} method=tools/call tool=${toolName} args=${safeArgs}`);
         } else if (parsed.method) {
           logAudit(`REQ id=${parsed.id ?? "-"} method=${parsed.method}`);
         }
@@ -308,20 +393,42 @@ child.on("exit", (code, signal) => {
   });
 }
 
-// Forward and audit MCP server responses (RES)
+// Forward and audit MCP server responses (RES), capping audit buffering on oversized payloads
 {
   const decoder = new StringDecoder("utf8");
   let buffer = "";
+  let skipOversizedLine = false;
 
   child.stdout.on("data", (chunk) => {
     process.stdout.write(chunk);
 
-    buffer += decoder.write(chunk);
+    const text = decoder.write(chunk);
+    if (skipOversizedLine) {
+      const nl = text.indexOf("\n");
+      if (nl === -1) return;
+      buffer = text.slice(nl + 1);
+      skipOversizedLine = false;
+    } else {
+      buffer += text;
+    }
+
+    if (buffer.length > MAX_RESPONSE_AUDIT_BYTES && !buffer.includes("\n")) {
+      logAudit("RES status=oversized_response_audit_skipped");
+      buffer = "";
+      skipOversizedLine = true;
+      return;
+    }
+
     let newlineIndex;
     while ((newlineIndex = buffer.indexOf("\n")) !== -1) {
       const line = buffer.slice(0, newlineIndex).trim();
       buffer = buffer.slice(newlineIndex + 1);
       if (!line) continue;
+
+      if (line.length > MAX_RESPONSE_AUDIT_BYTES) {
+        logAudit(`RES status=ok size_bytes=${line.length}`);
+        continue;
+      }
 
       try {
         const msg = JSON.parse(line);

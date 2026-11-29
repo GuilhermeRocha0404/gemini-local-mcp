@@ -29,9 +29,9 @@ flowchart LR
 ### Security Model (7 Layers)
 
 1. **No Shell / PowerShell / CLI Access (Default):** Gemini only gets filesystem tools (`read`, `list`, `search`, etc.) — it **cannot** run PowerShell, CMD, Bash, or OS commands. *(See the dedicated warning below.)*
-2. **Container Isolation (Least Privilege):** Runs inside Docker as non-root user `mcp` with `cap_drop: [ALL]` and `no-new-privileges:true`. Only the folders you explicitly mount exist inside the container.
+2. **Container Isolation (Least Privilege):** Runs inside Docker with pinned image and MCP package versions as non-root user `mcp`, `read_only: true` root filesystem, `noexec,nosuid` `/tmp`, `cap_drop: [ALL]`, `no-new-privileges:true`, and strict PID/memory limits. Only the folders you explicitly mount exist inside the container.
 3. **Read-Only by Default (`:ro`):** The default `docker-compose.yml` mounts your folder in read-only mode so the kernel blocks writes, edits, and deletes until you explicitly opt in to `:rw`.
-4. **Secret-File Filter & Symlink Protection:** `scripts/audit-wrapper.mjs` intercepts every request, resolves symlinks (`realpathSync`), blocks `.env`, `.env.*` (while allowing `.env.example` / `.sample` / `.template` / `.dist`), private keys (`.pem`, `.key`, `id_rsa*`, `id_ed25519*`), `credentials.json`, `token.json`, `secrets.*`, `service-account*.json`, `.ssh`, `.aws`, `.gnupg`, `.kube`, `gemini-local-mcp`, and any folder names you add to `EXTRA_BLOCKED_DIRS`.
+4. **Secret-File Filter, Symlink Ancestor Protection & Redacted Audit Logs:** `scripts/audit-wrapper.mjs` intercepts every request, resolves symlinks for both existing files and nearest existing parent directories (`realpathSync`), redacts file contents from logs, and blocks `.env`, `.env.*`, `.envrc` (while allowing `.env.example` / `.sample` / `.template` / `.dist`), private keys (`.pem`, `.key`, `.p8`, `.ppk`, `id_rsa*`, `id_ed25519*`), `credentials.json`, `token.json`, `secrets.*`, `service-account*.json`, `.ssh`, `.aws`, `.gnupg`, `.kube`, `.docker`, `gemini-local-mcp`, and any folder names you add to `EXTRA_BLOCKED_DIRS`. *(See [`SECURITY.md`](SECURITY.md) for the full threat model.)*
 5. **OAuth 2.1 Authentication + Strict Localhost Bind:** [`sigbit/mcp-auth-proxy`](https://github.com/sigbit/mcp-auth-proxy) protects `/mcp` with OAuth 2.1 (PKCE + Dynamic Client Registration) and binds strictly to `127.0.0.1:8080` — never `0.0.0.0`.
 6. **Fixed HTTPS via Tailscale Funnel:** No port forwarding on your router, no changing random URLs, and automatic TLS certificates via Tailscale.
 7. **On-Demand Lifecycle & Live Audit Logs:** `restart: "no"` guarantees nothing starts automatically on boot. Running `.\stop.ps1` cuts the public tunnel immediately, stops the container (preserving your OAuth registration in a Docker volume), closes Tailscale and Docker Desktop, and runs `wsl --shutdown` to reclaim 100% of RAM.
@@ -264,6 +264,7 @@ gemini-local-mcp/
 │   └── control-panel.png     # Control panel preview screenshot
 ├── README.md                 # English documentation
 ├── README.pt-BR.md           # Brazilian Portuguese documentation
+├── SECURITY.md               # Threat model & vulnerability disclosure policy
 └── LICENSE                   # MIT License
 ```
 

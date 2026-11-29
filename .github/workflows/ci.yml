@@ -16,10 +16,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
 
@@ -37,13 +37,37 @@ jobs:
           bash -n stop.sh
           node --check scripts/audit-wrapper.mjs
 
+      - name: Test start.sh rejects unsafe .env values without executing shell code
+        run: |
+          tmp_repo="$(mktemp -d)"
+          cp start.sh "$tmp_repo/start.sh"
+          chmod +x "$tmp_repo/start.sh"
+          mkdir -p "$tmp_repo/safe_ws"
+          marker="$tmp_repo/pwned"
+          cat > "$tmp_repo/.env" <<EOF
+          PROJECT_DIR=$tmp_repo/safe_ws
+          MCP_PORT=8080
+          EXTERNAL_URL=https://my-pc.my-tailnet.ts.net
+          PASSWORD=\$(touch $marker)1234567890123456
+          EOF
+          if bash "$tmp_repo/start.sh" >/dev/null 2>&1; then
+            echo "Expected start.sh to reject password containing \$"
+            exit 1
+          fi
+          if [[ -e "$marker" ]]; then
+            echo "start.sh executed command substitution from .env!"
+            exit 1
+          fi
+          rm -rf "$tmp_repo"
+          echo "OK: start.sh parsed .env safely without executing commands and rejected \$ in PASSWORD."
+
       - name: Validate docker-compose.yml schema
         run: docker compose --env-file .env.example config > /dev/null
 
-      - name: Build hardened Docker image
+      - name: Build hardened Docker image (pinned versions)
         run: docker build -t gemini-local-mcp:ci .
 
-      - name: Test audit-wrapper secret filter inside built Docker image
+      - name: Test audit-wrapper secret filter, symlink ancestors & log redaction in read-only container
         run: |
           mkdir -p /tmp/ci-ws/.ssh /tmp/ci-ws/private-notes
           echo "SECRET=123" > /tmp/ci-ws/.env
@@ -51,6 +75,7 @@ jobs:
           echo "SSH_KEY" > /tmp/ci-ws/.ssh/id_rsa
           echo "PRIVATE_NOTE" > /tmp/ci-ws/private-notes/diary.txt
           echo "SAFE_EXAMPLE=true" > /tmp/ci-ws/.env.example
+          ln -s /workspace/.ssh /tmp/ci-ws/link_to_ssh
 
           {
             printf '%s\n' \
@@ -60,9 +85,17 @@ jobs:
               '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"read_file","arguments":{"path":"/workspace/server.key"}}}' \
               '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"read_file","arguments":{"path":"/workspace/.ssh/id_rsa"}}}' \
               '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"read_file","arguments":{"path":"/workspace/private-notes/diary.txt"}}}' \
-              '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"read_file","arguments":{"path":"/workspace/.env.example"}}}'
+              '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"write_file","arguments":{"path":"/workspace/link_to_ssh/new_authorized_keys","content":"SHOULD_BE_BLOCKED"}}}' \
+              '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"write_file","arguments":{"path":"/workspace/notes.txt","content":"SUPER_PRIVATE_BODY_TEXT"}}}' \
+              '{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"read_file","arguments":{"path":"/workspace/.env.example"}}}'
             sleep 2
           } | docker run --rm -i \
+              --read-only \
+              --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+              --cap-drop ALL \
+              --security-opt no-new-privileges \
+              --pids-limit 128 \
+              --memory 512m \
               --entrypoint node \
               -e EXTRA_BLOCKED_DIRS=private-notes \
               -v /tmp/ci-ws:/workspace:ro \
@@ -77,17 +110,24 @@ jobs:
               const msg = JSON.parse(line);
               if (msg.id !== undefined) byId.set(msg.id, msg);
             }
-            for (const id of [2, 3, 4, 5]) {
+            for (const id of [2, 3, 4, 5, 6]) {
               const text = JSON.stringify(byId.get(id) ?? {});
               if (!text.includes("Access denied by security policy")) {
                 throw new Error(`Expected id=${id} to be blocked, got: ${text}`);
               }
             }
-            const allowedText = JSON.stringify(byId.get(6) ?? {});
+            const allowedText = JSON.stringify(byId.get(8) ?? {});
             if (!allowedText.includes("SAFE_EXAMPLE=true")) {
-              throw new Error(`Expected id=6 (.env.example) to be allowed, got: ${allowedText}`);
+              throw new Error(`Expected id=8 (.env.example) to be allowed, got: ${allowedText}`);
             }
-            console.log("OK: Secret filter blocked .env, server.key, .ssh/id_rsa, EXTRA_BLOCKED_DIRS and allowed .env.example.");
+            const auditLog = fs.readFileSync("/tmp/ci-err.log", "utf8");
+            if (auditLog.includes("SUPER_PRIVATE_BODY_TEXT")) {
+              throw new Error("Audit log leaked file write content!");
+            }
+            if (!auditLog.includes("[REDACTED:23 chars]")) {
+              throw new Error("Expected redacted content placeholder in audit log!");
+            }
+            console.log("OK: Secret filter, symlink-ancestor check, read-only container, and log redaction all passed.");
           '
 
   windows-checks:
@@ -95,7 +135,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Validate PowerShell AST syntax
         shell: pwsh

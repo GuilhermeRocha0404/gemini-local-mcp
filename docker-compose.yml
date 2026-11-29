@@ -53,18 +53,19 @@ services:
       # - "${EXTRA_READONLY_DIR}:/readonly/projects:ro"
 
       - mcp_auth_data:/data
-    # ==========================================================================
-    # OPTIONAL: DOUBLE-SHIELD SENSITIVE SUBFOLDERS WITH TMPFS
-    #   If a read-only parent folder contains a sensitive subfolder (such as this
-    #   MCP setup folder itself), mask it with an empty read-only RAM mount:
-    # ==========================================================================
-    # tmpfs:
-    #   - "/readonly/projects/gemini-local-mcp:ro,size=1m"
-    # Container hardening (principle of least privilege)
+    # Immutable container root filesystem + non-executable in-memory /tmp
+    read_only: true
+    tmpfs:
+      - "/tmp:rw,noexec,nosuid,size=64m"
+      # Optional: double-shield sensitive subfolders inside read-only mounts:
+      # - "/readonly/projects/gemini-local-mcp:ro,size=1m"
+    # Container hardening and resource limits (principle of least privilege)
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 512m
     logging:
       driver: "json-file"
       options:

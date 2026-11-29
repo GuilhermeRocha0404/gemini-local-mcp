@@ -29,9 +29,9 @@ flowchart LR
 ### Camadas de Segurança (7 Proteções)
 
 1. **Sem acesso a PowerShell, CMD ou terminal (padrão):** O Gemini só recebe ferramentas de arquivos (`ler`, `listar`, `buscar`, etc.) — ele **não** consegue rodar comandos no seu sistema. *(Veja o aviso importante logo abaixo.)*
-2. **Isolamento em contêiner Docker:** Roda como usuário comum `mcp` (sem privilégios administrativos), com `cap_drop: [ALL]` e `no-new-privileges:true`. O Gemini só enxerga as pastas que você montar explicitamente.
+2. **Isolamento em contêiner Docker:** Roda com versões fixas da imagem e do servidor MCP, como usuário comum `mcp` (sem privilégios administrativos), disco raiz somente leitura (`read_only: true`), `/tmp` sem permissão de execução (`noexec,nosuid`), `cap_drop: [ALL]`, `no-new-privileges:true` e limites de processos/memória. O Gemini só enxerga as pastas que você montar explicitamente.
 3. **Somente leitura por padrão (`:ro`):** No `docker-compose.yml` inicial, a pasta sobe travada contra escrita, edição e exclusão até você decidir liberar o modo `:rw`.
-4. **Filtro de arquivos sensíveis e proteção contra atalhos (symlinks):** O script `scripts/audit-wrapper.mjs` verifica cada pedido, resolve atalhos reais no disco (`realpathSync`) e bloqueia `.env`, `.env.*` (permitindo modelos seguros como `.env.example`, `.sample`, `.template`, `.dist`), chaves privadas (`.pem`, `.key`, `id_rsa*`, `id_ed25519*`), `credentials.json`, `token.json`, `secrets.*`, `service-account*.json`, `.ssh`, `.aws`, `.gnupg`, `.kube`, `gemini-local-mcp` e pastas extras que você definir em `EXTRA_BLOCKED_DIRS`.
+4. **Filtro de arquivos sensíveis, proteção contra atalhos (symlinks) e logs sem vazamento:** O script `scripts/audit-wrapper.mjs` verifica cada pedido, resolve atalhos reais inclusive para arquivos novos dentro de pastas com atalho (`realpathSync`), oculta o conteúdo dos arquivos nos logs e bloqueia `.env`, `.env.*`, `.envrc` (permitindo modelos seguros como `.env.example`, `.sample`, `.template`, `.dist`), chaves privadas (`.pem`, `.key`, `.p8`, `.ppk`, `id_rsa*`, `id_ed25519*`), `credentials.json`, `token.json`, `secrets.*`, `service-account*.json`, `.ssh`, `.aws`, `.gnupg`, `.kube`, `.docker`, `gemini-local-mcp` e pastas extras definidas em `EXTRA_BLOCKED_DIRS`. *(Veja [`SECURITY.md`](SECURITY.md) para o modelo de ameaças completo.)*
 5. **Login OAuth 2.1 + porta fechada para a rede local:** O [`sigbit/mcp-auth-proxy`](https://github.com/sigbit/mcp-auth-proxy) protege `/mcp` com OAuth 2.1 (PKCE + registro dinâmico) e escuta somente em `127.0.0.1:8080` — nunca em `0.0.0.0`.
 6. **Endereço HTTPS fixo com Tailscale Funnel:** Sem abrir portas no roteador, sem URL que muda toda hora e com certificado HTTPS automático.
 7. **Liga e desliga sob demanda + registro de auditoria:** Com `restart: "no"`, nada liga sozinho com o Windows. Ao rodar `.\stop.ps1`, o túnel público é cortado na hora, o contêiner para (mantendo o login OAuth salvo em volume), o Tailscale e o Docker Desktop fecham e `wsl --shutdown` libera 100% da memória RAM.
@@ -264,6 +264,7 @@ gemini-local-mcp/
 │   └── control-panel.png     # Captura de tela do painel de controle
 ├── README.md                 # Documentação em inglês
 ├── README.pt-BR.md           # Documentação em português (Brasil)
+├── SECURITY.md               # Modelo de ameaças e política de segurança
 └── LICENSE                   # Licença MIT
 ```
 
